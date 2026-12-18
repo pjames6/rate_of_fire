@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rate of Fire Meter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: precision instrument, terse and exact
+   IDEA: a chronograph readout on a range bench
+   PICTURE: the giant RPM readout above the waveform with shot ticks
+   COLOUR and TYPE: aluminium / black / orange pointer; Geist + Geist Mono numerals
+   LAYOUT: readout, big arm button, waveform, interval chart, stats, shot table */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef0);--mut:light-dark(#5c6168,#9aa0a8);--line:light-dark(#cfd2d6,#30343a);--acc:#ff4f00;--ok:light-dark(#0b7a3b,#46c47e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:900px;margin:0 auto;padding:16px max(4vw,14px) 48px}
+.num{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.btn:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+h2{font-size:15px;margin:0 0 8px;color:var(--mut);font-weight:500}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+header h1{font-size:22px;margin:0;font-weight:700}
+#status{color:var(--mut);font-size:14px}
+.readout{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+#rpm{font-size:clamp(64px,18vw,128px);line-height:.95;font-weight:500;letter-spacing:-.03em}
+#rpm small{font-size:.22em;color:var(--mut);letter-spacing:0;margin-left:.3em}
+#sub{color:var(--mut);margin-top:6px}
+#arm{width:clamp(110px,28vw,150px);aspect-ratio:1;border-radius:50%;border:0;background:var(--acc);color:#fff;font-weight:700;font-size:18px;cursor:pointer;box-shadow:0 6px 0 #b33700,0 10px 24px rgba(255,79,0,.35);transition:transform .08s}
+#arm:active{transform:translateY(3px);box-shadow:0 3px 0 #b33700}
+#arm.rec{background:#c40000;box-shadow:0 6px 0 #700,0 0 0 8px rgba(196,0,0,.25);animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 6px 0 #700,0 0 0 16px rgba(196,0,0,.08)}}
+#meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:14px}
+#meter i{display:block;height:100%;width:0;background:var(--ok)}
+#meter.clip i{background:#c40000}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+#warn{display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:#ffd84a;color:#111;font-size:14px}
+@media(max-width:600px){.readout{grid-template-columns:1fr;justify-items:start}#arm{justify-self:center}}
+</style>
+<header><h1>Rate of Fire Meter</h1><span id="status">Ready</span></header>
+<section class="card">
+  <div class="readout">
+    <div><div id="rpm" class="num">—<small>RPM</small></div><div id="sub">Press Start, fire the string, then press Stop.</div></div>
+    <button id="arm" aria-label="Start recording">START</button>
+  </div>
+  <div id="meter" aria-hidden="true"><i></i></div>
+  <div class="row">
+    <label class="btn" style="display:inline-flex;align-items:center">Analyze a file…<input id="file" type="file" accept="audio/*,video/*" hidden></label>
+    <button class="btn" id="demo">Demo string</button>
+    <span style="color:var(--mut);font-size:14px">Any recording or video with sound works.</span>
+  </div>
+  <div id="warn"></div>
+</section>
+
+<style>
+#wv{position:relative;height:180px;overflow-x:auto;overflow-y:hidden;margin-top:6px;border-radius:8px;background:var(--bg)}
+#wv canvas{display:block;height:100%;cursor:crosshair}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px;margin-top:12px}
+.ctl label{display:block;font-size:14px;color:var(--mut)}
+.ctl input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.ctl b{color:var(--ink);font-weight:500}
+.hint{font-size:13px;color:var(--mut);margin-top:6px}
+</style>
+<section class="card" style="margin-top:14px">
+  <h2>Waveform and detected shots</h2>
+  <div id="wv"><canvas id="wc"></canvas></div>
+  <div class="hint">Tap a tick to remove a false shot; tap empty space to add a missed one. Moving a slider re-runs detection and clears manual edits.</div>
+  <div class="ctl">
+    <label>Sensitivity <b id="sensV" class="num"></b><input id="sens" type="range" min="0.2" max="0.9" step="0.01" value="0.55"></label>
+    <label>Max rate (min gap) <b id="gapV" class="num"></b><input id="gap" type="range" min="6" max="80" step="1" value="25"></label>
+    <label>High-pass filter <b id="hpV" class="num"></b><input id="hp" type="range" min="200" max="5000" step="100" value="1500"></label>
+    <label>Echo rejection <b id="echoV" class="num"></b><input id="echo" type="range" min="2" max="20" step="1" value="6"></label>
+    <label>Zoom <b id="zoomV" class="num"></b><input id="zoom" type="range" min="1" max="40" step="1" value="1"></label>
+  </div>
+</section>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat span{display:block;font-size:13px;color:var(--mut)}
+.stat b{font-size:22px;font-weight:500;white-space:nowrap}
+#ic{width:100%;height:160px;display:block}
+</style>
+<div class="stats" id="stats"></div>
+<section class="card" style="margin-top:14px">
+  <h2>Instantaneous rate, shot to shot (RPM)</h2>
+  <canvas id="ic"></canvas>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-weight:500}
+.tscroll{max-height:320px;overflow:auto}
+</style>
+<section class="card" style="margin-top:14px">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Shot list</h2>
+  <div class="row" style="margin:0"><button class="btn" id="copy">Copy CSV</button><button class="btn" id="dl">Download CSV</button><button class="btn" id="wav">Save audio</button></div></div>
+  <div class="tscroll"><table class="num"><thead><tr><th>#</th><th>Burst</th><th>Time (s)</th><th>Split (ms)</th><th>Rate (RPM)</th></tr></thead><tbody id="tb"></tbody></table></div>
+</section>
+<p class="hint">Tips: keep the phone 3–10 m from the muzzle, off to the side and behind, mic toward the gun. Outdoors gives cleaner results than indoor bays, where echoes cause extra ticks. Clipping is fine: the onsets are still sharp. Raise “min gap” if echoes get counted, and lower it for rates above 2,400 RPM.</p>
+</div>
+
+<script>
+{
+/*ANALYSIS_START*/
+function highpass(x, sr, fc){
+  const w=2*Math.PI*fc/sr, c=Math.cos(w), al=Math.sin(w)/(2*Math.SQRT1_2);
+  const a0=1+al, b0=(1+c)/2/a0, b1=-(1+c)/a0, b2=b0, a1=-2*c/a0, a2=(1-al)/a0;
+  const y=new Float32Array(x.length); let x1=0,x2=0,y1=0,y2=0;
+  for(let i=0;i<x.length;i++){const v=x[i];const o=b0*v+b1*x1+b2*x2-a1*y1-a2*y2;x2=x1;x1=v;y2=y1;y1=o;y[i]=o}
+  return y;
+}
+function median(a){if(!a.length)return NaN;const s=[...a].sort((p,q)=>p-q),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
+// Returns envelope blocks plus detected onset times (s).
+function detect(x, sr, o){
+  const y=highpass(highpass(x,sr,o.hp),sr,o.hp);
+  const B=Math.max(1,Math.round(sr*0.00025)), dt=B/sr, nb=Math.floor(y.length/B);
+  const db=new Float32Array(nb);
+  for(let i=0;i<nb;i++){let m=0;for(let j=i*B,e=j+B;j<e;j++){const v=Math.abs(y[j]);if(v>m)m=v}db[i]=20*Math.log10(m+1e-9)}
+  const s=Float32Array.from(db).sort();
+  const floor=s[Math.floor(nb*0.2)]||-120, peak=s[Math.min(nb-1,Math.floor(nb*0.9995))]||0;
+  const thr=floor+o.sens*(peak-floor);
+  const gapB=Math.round(o.gapMs/1000/dt), rise=Math.round(0.003/dt), ahead=Math.round(0.002/dt);
+  const on=[]; let last=-1e9;
+  for(let i=rise;i<nb;i++){
+    if(db[i]<thr||i-last<gapB)continue;
+    let pk=-1e9;for(let k=i;k<Math.min(nb,i+ahead);k++)if(db[k]>pk)pk=db[k];
+    let mn=1e9;for(let k=i-rise;k<i;k++)if(db[k]<mn)mn=db[k];
+    if(pk-mn<6)continue; // not a fresh impulse (reverb tail / sustained noise)
+    if(on.length&&(i-last)*dt<0.3&&pk<on[on.length-1].amp-o.echoDb)continue; // much quieter than the last shot: echo
+    // refine to first sample above half the block's peak
+    let t=i*B; const a=Math.pow(10,db[i]/20)*0.5; for(let j=i*B;j<(i+1)*B;j++){if(Math.abs(y[j])>=a){t=j;break}}
+    on.push({t:t/sr,amp:pk}); last=i;
+  }
+  return {on,thr,floor,peak};
+}
+// Echo cleanup + burst segmentation + stats from a list of shot times.
+function clean(on){
+  let s=on.slice();
+  for(let pass=0;pass<3&&s.length>3;pass++){
+    const iv=[];for(let i=1;i<s.length;i++)iv.push(s[i].t-s[i-1].t);
+    const m=median(iv), out=[s[0]];
+    for(let i=1;i<s.length;i++){
+      const p=out[out.length-1];
+      if(s[i].t-p.t<0.5*m){ if(s[i].amp>p.amp+6) out[out.length-1]=s[i]; } else out.push(s[i]);
+    }
+    if(out.length===s.length)break; s=out;
+  }
+  return s.map(o=>o.t);
+}
+function stats(times){
+  const t=times.slice().sort((a,b)=>a-b), iv=[];for(let i=1;i<t.length;i++)iv.push(t[i]-t[i-1]);
+  const m=median(iv), burst=[0]; let b=0;
+  for(let i=1;i<t.length;i++){ if(iv[i-1]>Math.max(2.2*m,m+0.15)) b++; burst.push(b) }
+  const inner=[];for(let i=1;i<t.length;i++)if(burst[i]===burst[i-1])inner.push(iv[i-1]);
+  const mean=inner.reduce((a,c)=>a+c,0)/(inner.length||1);
+  const sd=Math.sqrt(inner.reduce((a,c)=>a+(c-mean)**2,0)/Math.max(1,inner.length-1));
+  return {t,burst,bursts:b+1,n:t.length,inner,rpm:inner.length?60/mean:NaN,rpmMed:inner.length?60/median(inner):NaN,
+    sdMs:sd*1000,meanMs:mean*1000,minRpm:inner.length?60/Math.max(...inner):NaN,maxRpm:inner.length?60/Math.min(...inner):NaN,
+    dur:t.length>1?t[t.length-1]-t[0]:0};
+}
+// Synthetic string for the demo / self-test.
+function synth(sr, rpm, bursts, jitter, seed){
+  let r=seed||7; const rnd=()=>((r=(r*16807)%2147483647)/2147483647);
+  const per=60/rpm, times=[]; let t=0.5;
+  for(const n of bursts){for(let i=0;i<n;i++){times.push(t);t+=per*(1+(rnd()-.5)*2*jitter)}t+=0.6+rnd()*0.5}
+  const N=Math.ceil((t+0.5)*sr), x=new Float32Array(N);
+  for(let i=0;i<N;i++)x[i]=(rnd()-.5)*0.004;
+  const shot=(t0,g)=>{const s0=Math.round(t0*sr);for(let k=0;k<sr*0.04&&s0+k<N;k++){const e=Math.exp(-k/(sr*0.004));x[s0+k]+=g*((rnd()-.5)*2*e+0.6*Math.sin(2*Math.PI*180*k/sr)*Math.exp(-k/(sr*0.012)))}};
+  for(const s of times){shot(s,3);shot(s+0.017,0.6);shot(s+0.031,0.3)} // muzzle + two echoes
+  for(let i=0;i<N;i++)x[i]=Math.max(-1,Math.min(1,x[i])); // phone mic clipping
+  return {x,times};
+}
+/*ANALYSIS_END*/
+
+const $=id=>document.getElementById(id);
+let ctx=null, stream=null, proc=null, chunks=[], audio=null, sr=48000, shots=[], recStart=0, timer=0;
+const opt=()=>({sens:+$('sens').value,gapMs:+$('gap').value,hp:+$('hp').value,echoDb:+$('echo').value});
+const fmt=(v,d=0)=>isFinite(v)?v.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+const setStatus=s=>$('status').textContent=s;
+function warn(msg){const w=$('warn');w.textContent=msg;w.style.display=msg?'block':'none'}
+function labels(){$('sensV').textContent=(+$('sens').value).toFixed(2);const g=+$('gap').value;$('gapV').textContent=g+' ms ('+Math.round(60000/g).toLocaleString()+' RPM)';$('hpV').textContent=$('hp').value+' Hz';$('zoomV').textContent=$('zoom').value+'×';$('echoV').textContent='ignore hits '+$('echo').value+' dB quieter than last shot'}
+
+async function start(){
+  warn('');
+  if(!window.isSecureContext||!navigator.mediaDevices){warn('Microphone needs HTTPS (or localhost). Host this file on an https site, or use “Analyze a file”.');return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  }catch(e){warn('Microphone blocked: '+e.message+'. You can still record a video and use “Analyze a file”.');return}
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume(); sr=ctx.sampleRate; chunks=[];
+  const src=ctx.createMediaStreamSource(stream);
+  proc=ctx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));
+    let m=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>m)m=v}
+    $('meter').firstChild.style.width=Math.min(100,m*100)+'%';$('meter').classList.toggle('clip',m>0.98);
+    if((performance.now()-recStart)>60000)stop();};
+  src.connect(proc); proc.connect(ctx.destination);
+  recStart=performance.now();
+  $('arm').textContent='STOP';$('arm').classList.add('rec');$('arm').setAttribute('aria-label','Stop recording');
+  timer=setInterval(()=>setStatus('Recording '+((performance.now()-recStart)/1000).toFixed(1)+' s'),100);
+}
+function stop(){
+  if(!proc)return;
+  proc.disconnect();proc.onaudioprocess=null;proc=null;stream.getTracks().forEach(t=>t.stop());stream=null;clearInterval(timer);
+  $('arm').textContent='START';$('arm').classList.remove('rec');$('arm').setAttribute('aria-label','Start recording');$('meter').firstChild.style.width='0';
+  const n=chunks.reduce((a,c)=>a+c.length,0);audio=new Float32Array(n);let o=0;for(const c of chunks){audio.set(c,o);o+=c.length}chunks=[];
+  run();
+}
+$('arm').onclick=()=>proc?stop():start();
+
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;setStatus('Decoding '+f.name+'…');warn('');
+  try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+    const buf=await ctx.decodeAudioData(await f.arrayBuffer());sr=buf.sampleRate;audio=new Float32Array(buf.getChannelData(0));run();
+  }catch(err){warn('Could not decode that file ('+(err.message||err)+'). Try an .mp4, .m4a, .wav or .mp3.');setStatus('Ready')}
+  e.target.value='';
+};
+$('demo').onclick=()=>{sr=48000;const d=synth(sr,950,[12,18,7],0.03,Date.now()%100000);audio=d.x;run();setStatus('Demo: simulated 950 RPM, 37 rounds in 3 bursts, with echoes and clipping')};
+
+function run(){
+  if(!audio)return;
+  const d=detect(audio,sr,opt());shots=clean(d.on);render();
+  if(!$('status').textContent.startsWith('Demo'))setStatus((audio.length/sr).toFixed(1)+' s analysed');
+}
+['sens','gap','hp','echo'].forEach(id=>$(id).oninput=()=>{labels();if(audio){const s=$('status').textContent;run();setStatus(s)}});
+$('zoom').oninput=()=>{labels();drawWave()};
+
+let S=null;
+function render(){
+  S=stats(shots);
+  $('rpm').innerHTML='<span>'+fmt(S.rpm)+'</span><small>RPM</small>';
+  $('sub').textContent=S.n<2?'Not enough shots found. Try more sensitivity or a lower high-pass.':
+    S.n+' shots · '+S.bursts+(S.bursts>1?' bursts':' burst')+' · '+fmt(S.rpm/60,1)+' rounds/s';
+  const st=[['Shots',fmt(S.n)],['Bursts',fmt(S.bursts)],['Mean split',fmt(S.meanMs,1)+' ms'],['Median rate',fmt(S.rpmMed)+' RPM'],
+    ['Slowest',fmt(S.minRpm)+' RPM'],['Fastest',fmt(S.maxRpm)+' RPM'],['Split spread (SD)',fmt(S.sdMs,1)+' ms'],['String length',fmt(S.dur,2)+' s']];
+  $('stats').innerHTML=st.map(([a,b])=>'<div class="stat"><span>'+a+'</span><b class="num">'+b+'</b></div>').join('');
+  $('tb').innerHTML=S.t.map((t,i)=>{const sp=i&&S.burst[i]===S.burst[i-1]?(t-S.t[i-1]):NaN;
+    return '<tr><td>'+(i+1)+'</td><td>'+(S.burst[i]+1)+'</td><td>'+t.toFixed(4)+'</td><td>'+fmt(sp*1000,1)+'</td><td>'+fmt(60/sp)+'</td></tr>'}).join('');
+  drawWave();drawIntervals();
+}
+function drawWave(){
+  const box=$('wv'),c=$('wc'),z=+$('zoom').value,W=box.clientWidth*z,H=box.clientHeight,dpr=devicePixelRatio||1;
+  c.style.width=W+'px';c.width=W*dpr;c.height=H*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);
+  if(!audio)return;const css=getComputedStyle(document.body),ink=css.color,n=audio.length,per=n/W;
+  g.fillStyle=ink;g.globalAlpha=.55;
+  for(let x=0;x<W;x++){let mn=1,mx=-1;const a=Math.floor(x*per),b=Math.min(n,Math.floor((x+1)*per));for(let i=a;i<b;i++){const v=audio[i];if(v<mn)mn=v;if(v>mx)mx=v}
+    if(mx>=mn)g.fillRect(x,H/2-mx*H/2*.95,1,Math.max(1,(mx-mn)*H/2*.95))}
+  g.globalAlpha=1;g.fillStyle='#ff4f00';
+  if(S)S.t.forEach((t,i)=>{const x=t*sr/per;g.fillRect(x-1,0,2,H);if(S.burst[i]!==S.burst[i-1]){g.font='12px Geist,sans-serif';g.fillText('B'+(S.burst[i]+1),x+4,13)}});
+}
+$('wc').onclick=e=>{
+  if(!audio)return;const c=$('wc'),r=c.getBoundingClientRect(),W=r.width,x=e.clientX-r.left,tpp=audio.length/sr/W,t=x*tpp;
+  const near=shots.findIndex(s=>Math.abs(s-t)<6*tpp);
+  if(near>=0)shots.splice(near,1);else{
+    // snap to loudest sample within ±3 ms
+    const a=Math.max(0,Math.round((t-0.003)*sr)),b=Math.min(audio.length,Math.round((t+0.003)*sr));let bi=a,bv=0;
+    for(let i=a;i<b;i++){const v=Math.abs(audio[i]);if(v>bv){bv=v;bi=i}}shots.push(bi/sr);shots.sort((p,q)=>p-q)}
+  render();
+};
+function drawIntervals(){
+  const c=$('ic'),W=c.clientWidth,H=c.clientHeight,dpr=devicePixelRatio||1;c.width=W*dpr;c.height=H*dpr;
+  const g=c.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);
+  if(!S||S.inner.length<1){g.fillStyle=getComputedStyle(document.body).color;g.globalAlpha=.5;g.font='14px Geist,sans-serif';g.fillText('Waiting for a string of fire',12,H/2);return}
+  const pts=[];for(let i=1;i<S.t.length;i++)if(S.burst[i]===S.burst[i-1])pts.push({i,r:60/(S.t[i]-S.t[i-1]),b:S.burst[i]});
+  const rs=pts.map(p=>p.r),lo=Math.min(...rs,S.rpm)*0.95,hi=Math.max(...rs,S.rpm)*1.05,L=W<520?36:52,P=10;
+  const X=k=>L+(k/(Math.max(1,pts.length-1)))*(W-L-P),Y=v=>P+(1-(v-lo)/(hi-lo||1))*(H-2*P-6);
+  const ink=getComputedStyle(document.body).color;g.font='12px "Geist Mono",monospace';g.fillStyle=ink;g.globalAlpha=.6;
+  [lo,(lo+hi)/2,hi].forEach(v=>{g.fillText(Math.round(v),2,Y(v)+4)});
+  g.globalAlpha=.25;g.strokeStyle=ink;g.setLineDash([4,4]);g.beginPath();g.moveTo(L,Y(S.rpm));g.lineTo(W-P,Y(S.rpm));g.stroke();g.setLineDash([]);
+  g.globalAlpha=1;g.strokeStyle='#ff4f00';g.lineWidth=2;g.beginPath();
+  pts.forEach((p,k)=>{const x=X(k),y=Y(p.r);if(k&&pts[k-1].b===p.b)g.lineTo(x,y);else g.moveTo(x,y)});g.stroke();
+  g.fillStyle='#ff4f00';pts.forEach((p,k)=>{g.beginPath();g.arc(X(k),Y(p.r),2.5,0,7);g.fill()});
+}
+function csv(){return 'shot,burst,time_s,split_ms,rate_rpm\n'+S.t.map((t,i)=>{const sp=i&&S.burst[i]===S.burst[i-1]?t-S.t[i-1]:NaN;return [i+1,S.burst[i]+1,t.toFixed(5),isFinite(sp)?(sp*1000).toFixed(2):'',isFinite(sp)?(60/sp).toFixed(1):''].join(',')}).join('\n')}
+function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+$('copy').onclick=async()=>{if(!S)return;try{await navigator.clipboard.writeText(csv());setStatus('CSV copied')}catch(e){warn('Copy was blocked by the browser.')}};
+$('dl').onclick=()=>S&&save(new Blob([csv()],{type:'text/csv'}),'rof-'+Date.now()+'.csv');
+$('wav').onclick=()=>{if(!audio)return;const n=audio.length,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.max(-1,Math.min(1,audio[i]))*32767,true);save(new Blob([b],{type:'audio/wav'}),'rof-'+Date.now()+'.wav')};
+const ro=new ResizeObserver(()=>{drawWave();drawIntervals()});ro.observe($('wv'));
+labels();drawIntervals();
+if(!window.isSecureContext)warn('Opened without HTTPS, so the microphone will be blocked. Host it on an https site, or use “Analyze a file”.');
+}
+</script>
+</body>
+</html>
