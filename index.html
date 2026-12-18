@@ -187,7 +187,8 @@ function synth(sr, rpm, bursts, jitter, seed){
 
 const $=id=>document.getElementById(id);
 let ctx=null, stream=null, proc=null, chunks=[], audio=null, sr=48000, shots=[], recStart=0, timer=0;
-const opt=()=>({sens:+$('sens').value,gapMs:+$('gap').value,hp:+$('hp').value,echoDb:+$('echo').value});
+// Slider is shown as sensitivity (higher = more sensitive); detect() takes a threshold, so invert it. 0.55 maps to itself.
+const opt=()=>({sens:1.1-$('sens').value,gapMs:+$('gap').value,hp:+$('hp').value,echoDb:+$('echo').value});
 const fmt=(v,d=0)=>isFinite(v)?v.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
 const setStatus=s=>$('status').textContent=s;
 function warn(msg){const w=$('warn');w.textContent=msg;w.style.display=msg?'block':'none'}
